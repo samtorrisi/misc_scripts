@@ -1,0 +1,1236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slice Timing Visualizer</title>
+<style>
+:root{
+  --surface:#ffffff;--bg-neutral:#f3f3f1;--text-primary:#1a1a1a;--text-secondary:#666666;
+  --text-danger:#a32d2d;--border:rgba(11,11,11,0.10);--border-strong:rgba(11,11,11,0.25);
+  --radius:8px;--font-sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root{--surface:#191919;--bg-neutral:#262624;--text-primary:#efefef;--text-secondary:#9c9c9c;
+  --text-danger:#f09595;--border:rgba(255,255,255,0.10);--border-strong:rgba(255,255,255,0.25);}
+}
+body{margin:0;padding:24px;background:var(--surface);color:var(--text-primary);font-family:var(--font-sans);}
+.wrap{max-width:680px;margin:0 auto;}
+button{font:inherit;font-size:14px;color:var(--text-primary);background:transparent;border:0.5px solid var(--border-strong);
+  border-radius:var(--radius);padding:6px 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;}
+button:hover{background:var(--bg-neutral);}
+button:active{transform:scale(0.98);}
+button:disabled{opacity:0.5;cursor:default;}
+input[type=number]{font:inherit;font-size:14px;color:var(--text-primary);background:var(--surface);
+  border:0.5px solid var(--border-strong);border-radius:var(--radius);padding:6px 8px;}
+textarea{color:var(--text-primary);background:var(--surface);border:0.5px solid var(--border-strong);border-radius:var(--radius);padding:8px;}
+#times{width:100%;min-height:70px;font-family:var(--font-mono);font-size:12px;box-sizing:border-box;}
+.card{background:var(--bg-neutral);border-radius:var(--radius);padding:10px 12px;}
+.lab{font-size:12px;color:var(--text-secondary);}
+.val{font-weight:500;font-variant-numeric:tabular-nums;}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1 style="font-size:22px;font-weight:500;margin:0 0 16px;">Slice Timing Visualizer</h1>
+<div style="margin:0 0 12px;">
+<label for="times" class="lab" style="display:block;margin-bottom:4px;">Slice times in seconds. Separate with spaces, commas or new lines. Multiband (SMS) sequences are fine</label>
+<textarea id="times" spellcheck="false">0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325 0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325 0 0.465 0.9325 1.4 1.865 0.3325 0.8 1.265 1.7325 0.2 0.665 1.1325 1.6 0.065 0.5325 1 1.465 1.9325 0.4 0.865 1.3325 1.8 0.265 0.7325 1.2 1.665 0.1325 0.6 1.065 1.5325</textarea>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:6px;">
+<label class="lab" for="tr">TR (s)</label><input id="tr" type="number" value="2.0" step="0.1" min="0.1" style="width:80px;">
+<button id="apply">✓ Apply list</button>
+<span id="msg" style="font-size:13px;color:var(--text-secondary);"></span>
+</div>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:0 0 12px;">
+<button id="play" style="min-width:90px;">❚❚ Pause</button>
+<button id="step">▶❚ Step</button>
+<button id="reset">↺ Reset</button>
+<button id="gif">⤓ Export GIF</button>
+<button id="graph2d">⤓ Export 2D graph</button>
+<label style="font-size:13px;color:var(--text-secondary);display:flex;align-items:center;gap:6px;"><input type="checkbox" id="trail" checked> Color by time since last acquired (i.e. spin history)</label>
+</div>
+
+<div style="display:flex;align-items:center;gap:12px;margin:0 0 12px;width:650px;max-width:100%;">
+<label for="spd" class="lab" style="font-size:13px;white-space:nowrap;">Speed</label>
+<input type="range" id="spd" min="0" max="100" step="1" value="35" style="flex:1;">
+<span id="spdOut" style="font-size:13px;font-weight:500;min-width:170px;text-align:right;"></span>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-start;">
+<div style="position:relative;width:460px;max-width:100%;height:440px;"><canvas id="cv" role="img" aria-label="Square field of view divided into horizontal slices; slices light up as they are acquired." style="width:100%;height:100%;display:block;"></canvas></div>
+<div style="display:flex;flex-direction:column;gap:8px;width:180px;padding-top:10px;height:440px;padding-bottom:25px;box-sizing:border-box;">
+<div class="card"><div class="lab">Time within TR</div><div id="clk" class="val" style="font-size:22px;">0.000 s</div></div>
+<div class="card"><div class="lab">Time slot</div><div id="slot" class="val" style="font-size:18px;">0</div></div>
+<div class="card"><div class="lab">Slices being acquired</div><div id="act" class="val" style="font-size:18px;">–</div></div>
+<div class="card"><div class="lab">Volume (TR) number</div><div id="vol" class="val" style="font-size:22px;">1</div></div>
+<div style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-secondary);">
+<div id="legendRecency" style="display:flex;flex-direction:column;gap:6px;">
+<span style="display:flex;align-items:center;gap:6px;"><span style="width:14px;height:10px;border-radius:2px;background:#ffffff;border:1px solid #888;box-sizing:border-box;"></span>Being acquired now</span>
+<div>
+<div style="margin:2px 0 3px;">Time since last acquired</div>
+<div id="gradBar" style="height:10px;border-radius:2px;"></div>
+<div style="display:flex;justify-content:space-between;margin-top:2px;font-variant-numeric:tabular-nums;"><span>0 s</span><span id="gradMax">2 s</span></div>
+</div>
+</div>
+<div id="legendClassic" style="display:none;flex-direction:column;gap:6px;">
+<span style="display:flex;align-items:center;gap:6px;"><span style="width:14px;height:10px;border-radius:2px;background:#f47230;"></span>Being acquired now</span>
+<span style="display:flex;align-items:center;gap:6px;"><span id="doneSwatch" style="width:14px;height:10px;border-radius:2px;background:#85B7EB;"></span>Already acquired this TR</span>
+</div>
+</div>
+<div id="credit" style="margin-top:auto;text-align:right;font-size:11px;line-height:1.35;color:var(--text-secondary);">Salvatore Torrisi + Claude, Dec.4&nbsp;2026</div>
+</div>
+</div>
+
+<div id="gifOut" style="margin-top:12px;font-size:13px;color:var(--text-secondary);"></div>
+</div>
+
+<script>
+/*
+ * ===== gifenc 1.0.3 (embedded, unminified build) =====
+ * GIF encoder by Matt DesLauriers - https://github.com/mattdesl/gifenc
+ * Embedded here so this page works fully offline.
+ *
+ * The MIT License (MIT)
+ * Copyright (c) 2017 Matt DesLauriers
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ * EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ * IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+ * DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
+ * OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+window.gifenc = (function () {
+  var exports = {};
+
+  var __defProp = Object.defineProperty;
+  var __markAsModule = (target) => __defProp(target, "__esModule", {value: true});
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, {get: all[name], enumerable: true});
+  };
+
+  // src/index.js
+  __markAsModule(exports);
+  __export(exports, {
+    GIFEncoder: () => GIFEncoder,
+    applyPalette: () => applyPalette,
+    default: () => src_default,
+    nearestColor: () => nearestColor,
+    nearestColorIndex: () => nearestColorIndex,
+    nearestColorIndexWithDistance: () => nearestColorIndexWithDistance,
+    prequantize: () => prequantize,
+    quantize: () => quantize,
+    snapColorsToPalette: () => snapColorsToPalette
+  });
+
+  // src/constants.js
+  var constants_default = {
+    signature: "GIF",
+    version: "89a",
+    trailer: 59,
+    extensionIntroducer: 33,
+    applicationExtensionLabel: 255,
+    graphicControlExtensionLabel: 249,
+    imageSeparator: 44,
+    signatureSize: 3,
+    versionSize: 3,
+    globalColorTableFlagMask: 128,
+    colorResolutionMask: 112,
+    sortFlagMask: 8,
+    globalColorTableSizeMask: 7,
+    applicationIdentifierSize: 8,
+    applicationAuthCodeSize: 3,
+    disposalMethodMask: 28,
+    userInputFlagMask: 2,
+    transparentColorFlagMask: 1,
+    localColorTableFlagMask: 128,
+    interlaceFlagMask: 64,
+    idSortFlagMask: 32,
+    localColorTableSizeMask: 7
+  };
+
+  // src/stream.js
+  function createStream(initialCapacity = 256) {
+    let cursor = 0;
+    let contents = new Uint8Array(initialCapacity);
+    return {
+      get buffer() {
+        return contents.buffer;
+      },
+      reset() {
+        cursor = 0;
+      },
+      bytesView() {
+        return contents.subarray(0, cursor);
+      },
+      bytes() {
+        return contents.slice(0, cursor);
+      },
+      writeByte(byte) {
+        expand(cursor + 1);
+        contents[cursor] = byte;
+        cursor++;
+      },
+      writeBytes(data, offset = 0, byteLength = data.length) {
+        expand(cursor + byteLength);
+        for (let i = 0; i < byteLength; i++) {
+          contents[cursor++] = data[i + offset];
+        }
+      },
+      writeBytesView(data, offset = 0, byteLength = data.byteLength) {
+        expand(cursor + byteLength);
+        contents.set(data.subarray(offset, offset + byteLength), cursor);
+        cursor += byteLength;
+      }
+    };
+    function expand(newCapacity) {
+      var prevCapacity = contents.length;
+      if (prevCapacity >= newCapacity)
+        return;
+      var CAPACITY_DOUBLING_MAX = 1024 * 1024;
+      newCapacity = Math.max(newCapacity, prevCapacity * (prevCapacity < CAPACITY_DOUBLING_MAX ? 2 : 1.125) >>> 0);
+      if (prevCapacity != 0)
+        newCapacity = Math.max(newCapacity, 256);
+      const oldContents = contents;
+      contents = new Uint8Array(newCapacity);
+      if (cursor > 0)
+        contents.set(oldContents.subarray(0, cursor), 0);
+    }
+  }
+
+  // src/lzwEncode.js
+  var BITS = 12;
+  var DEFAULT_HSIZE = 5003;
+  var MASKS = [
+    0,
+    1,
+    3,
+    7,
+    15,
+    31,
+    63,
+    127,
+    255,
+    511,
+    1023,
+    2047,
+    4095,
+    8191,
+    16383,
+    32767,
+    65535
+  ];
+  function lzwEncode(width, height, pixels, colorDepth, outStream = createStream(512), accum = new Uint8Array(256), htab = new Int32Array(DEFAULT_HSIZE), codetab = new Int32Array(DEFAULT_HSIZE)) {
+    const hsize = htab.length;
+    const initCodeSize = Math.max(2, colorDepth);
+    accum.fill(0);
+    codetab.fill(0);
+    htab.fill(-1);
+    let cur_accum = 0;
+    let cur_bits = 0;
+    const init_bits = initCodeSize + 1;
+    const g_init_bits = init_bits;
+    let clear_flg = false;
+    let n_bits = g_init_bits;
+    let maxcode = (1 << n_bits) - 1;
+    const ClearCode = 1 << init_bits - 1;
+    const EOFCode = ClearCode + 1;
+    let free_ent = ClearCode + 2;
+    let a_count = 0;
+    let ent = pixels[0];
+    let hshift = 0;
+    for (let fcode = hsize; fcode < 65536; fcode *= 2) {
+      ++hshift;
+    }
+    hshift = 8 - hshift;
+    outStream.writeByte(initCodeSize);
+    output(ClearCode);
+    const length = pixels.length;
+    for (let idx = 1; idx < length; idx++) {
+      next_block: {
+        const c = pixels[idx];
+        const fcode = (c << BITS) + ent;
+        let i = c << hshift ^ ent;
+        if (htab[i] === fcode) {
+          ent = codetab[i];
+          break next_block;
+        }
+        const disp = i === 0 ? 1 : hsize - i;
+        while (htab[i] >= 0) {
+          i -= disp;
+          if (i < 0)
+            i += hsize;
+          if (htab[i] === fcode) {
+            ent = codetab[i];
+            break next_block;
+          }
+        }
+        output(ent);
+        ent = c;
+        if (free_ent < 1 << BITS) {
+          codetab[i] = free_ent++;
+          htab[i] = fcode;
+        } else {
+          htab.fill(-1);
+          free_ent = ClearCode + 2;
+          clear_flg = true;
+          output(ClearCode);
+        }
+      }
+    }
+    output(ent);
+    output(EOFCode);
+    outStream.writeByte(0);
+    return outStream.bytesView();
+    function output(code) {
+      cur_accum &= MASKS[cur_bits];
+      if (cur_bits > 0)
+        cur_accum |= code << cur_bits;
+      else
+        cur_accum = code;
+      cur_bits += n_bits;
+      while (cur_bits >= 8) {
+        accum[a_count++] = cur_accum & 255;
+        if (a_count >= 254) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+        cur_accum >>= 8;
+        cur_bits -= 8;
+      }
+      if (free_ent > maxcode || clear_flg) {
+        if (clear_flg) {
+          n_bits = g_init_bits;
+          maxcode = (1 << n_bits) - 1;
+          clear_flg = false;
+        } else {
+          ++n_bits;
+          maxcode = n_bits === BITS ? 1 << n_bits : (1 << n_bits) - 1;
+        }
+      }
+      if (code == EOFCode) {
+        while (cur_bits > 0) {
+          accum[a_count++] = cur_accum & 255;
+          if (a_count >= 254) {
+            outStream.writeByte(a_count);
+            outStream.writeBytesView(accum, 0, a_count);
+            a_count = 0;
+          }
+          cur_accum >>= 8;
+          cur_bits -= 8;
+        }
+        if (a_count > 0) {
+          outStream.writeByte(a_count);
+          outStream.writeBytesView(accum, 0, a_count);
+          a_count = 0;
+        }
+      }
+    }
+  }
+  var lzwEncode_default = lzwEncode;
+
+  // src/rgb-packing.js
+  function rgb888_to_rgb565(r, g, b) {
+    return r << 8 & 63488 | g << 2 & 992 | b >> 3;
+  }
+  function rgba8888_to_rgba4444(r, g, b, a) {
+    return r >> 4 | g & 240 | (b & 240) << 4 | (a & 240) << 8;
+  }
+  function rgb888_to_rgb444(r, g, b) {
+    return r >> 4 << 8 | g & 240 | b >> 4;
+  }
+
+  // src/pnnquant2.js
+  function clamp(value, min, max) {
+    return value < min ? min : value > max ? max : value;
+  }
+  function sqr(value) {
+    return value * value;
+  }
+  function find_nn(bins, idx, hasAlpha) {
+    var nn = 0;
+    var err = 1e100;
+    const bin1 = bins[idx];
+    const n1 = bin1.cnt;
+    const wa = bin1.ac;
+    const wr = bin1.rc;
+    const wg = bin1.gc;
+    const wb = bin1.bc;
+    for (var i = bin1.fw; i != 0; i = bins[i].fw) {
+      const bin = bins[i];
+      const n2 = bin.cnt;
+      const nerr2 = n1 * n2 / (n1 + n2);
+      if (nerr2 >= err)
+        continue;
+      var nerr = 0;
+      if (hasAlpha) {
+        nerr += nerr2 * sqr(bin.ac - wa);
+        if (nerr >= err)
+          continue;
+      }
+      nerr += nerr2 * sqr(bin.rc - wr);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.gc - wg);
+      if (nerr >= err)
+        continue;
+      nerr += nerr2 * sqr(bin.bc - wb);
+      if (nerr >= err)
+        continue;
+      err = nerr;
+      nn = i;
+    }
+    bin1.err = err;
+    bin1.nn = nn;
+  }
+  function create_bin() {
+    return {
+      ac: 0,
+      rc: 0,
+      gc: 0,
+      bc: 0,
+      cnt: 0,
+      nn: 0,
+      fw: 0,
+      bk: 0,
+      tm: 0,
+      mtm: 0,
+      err: 0
+    };
+  }
+  function create_bin_list(data, format) {
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const bins = new Array(bincount);
+    const size = data.length;
+    if (format === "rgba4444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const a = color >> 24 & 255;
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgba8888_to_rgba4444(r, g, b, a);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.ac += a;
+        bin.cnt++;
+      }
+    } else if (format === "rgb444") {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb444(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.cnt++;
+      }
+    } else {
+      for (let i = 0; i < size; ++i) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const index = rgb888_to_rgb565(r, g, b);
+        let bin = index in bins ? bins[index] : bins[index] = create_bin();
+        bin.rc += r;
+        bin.gc += g;
+        bin.bc += b;
+        bin.cnt++;
+      }
+    }
+    return bins;
+  }
+  function quantize(rgba, maxColors, opts = {}) {
+    const {
+      format = "rgb565",
+      clearAlpha = true,
+      clearAlphaColor = 0,
+      clearAlphaThreshold = 0,
+      oneBitAlpha = false
+    } = opts;
+    if (!rgba || !rgba.buffer) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    const data = new Uint32Array(rgba.buffer);
+    let useSqrt = opts.useSqrt !== false;
+    const hasAlpha = format === "rgba4444";
+    const bins = create_bin_list(data, format);
+    const bincount = bins.length;
+    const bincountMinusOne = bincount - 1;
+    const heap = new Uint32Array(bincount + 1);
+    var maxbins = 0;
+    for (var i = 0; i < bincount; ++i) {
+      const bin = bins[i];
+      if (bin != null) {
+        var d = 1 / bin.cnt;
+        if (hasAlpha)
+          bin.ac *= d;
+        bin.rc *= d;
+        bin.gc *= d;
+        bin.bc *= d;
+        bins[maxbins++] = bin;
+      }
+    }
+    if (sqr(maxColors) / maxbins < 0.022) {
+      useSqrt = false;
+    }
+    var i = 0;
+    for (; i < maxbins - 1; ++i) {
+      bins[i].fw = i + 1;
+      bins[i + 1].bk = i;
+      if (useSqrt)
+        bins[i].cnt = Math.sqrt(bins[i].cnt);
+    }
+    if (useSqrt)
+      bins[i].cnt = Math.sqrt(bins[i].cnt);
+    var h, l, l2;
+    for (i = 0; i < maxbins; ++i) {
+      find_nn(bins, i, false);
+      var err = bins[i].err;
+      for (l = ++heap[0]; l > 1; l = l2) {
+        l2 = l >> 1;
+        if (bins[h = heap[l2]].err <= err)
+          break;
+        heap[l] = h;
+      }
+      heap[l] = i;
+    }
+    var extbins = maxbins - maxColors;
+    for (i = 0; i < extbins; ) {
+      var tb;
+      for (; ; ) {
+        var b1 = heap[1];
+        tb = bins[b1];
+        if (tb.tm >= tb.mtm && bins[tb.nn].mtm <= tb.tm)
+          break;
+        if (tb.mtm == bincountMinusOne)
+          b1 = heap[1] = heap[heap[0]--];
+        else {
+          find_nn(bins, b1, false);
+          tb.tm = i;
+        }
+        var err = bins[b1].err;
+        for (l = 1; (l2 = l + l) <= heap[0]; l = l2) {
+          if (l2 < heap[0] && bins[heap[l2]].err > bins[heap[l2 + 1]].err)
+            l2++;
+          if (err <= bins[h = heap[l2]].err)
+            break;
+          heap[l] = h;
+        }
+        heap[l] = b1;
+      }
+      var nb = bins[tb.nn];
+      var n1 = tb.cnt;
+      var n2 = nb.cnt;
+      var d = 1 / (n1 + n2);
+      if (hasAlpha)
+        tb.ac = d * (n1 * tb.ac + n2 * nb.ac);
+      tb.rc = d * (n1 * tb.rc + n2 * nb.rc);
+      tb.gc = d * (n1 * tb.gc + n2 * nb.gc);
+      tb.bc = d * (n1 * tb.bc + n2 * nb.bc);
+      tb.cnt += nb.cnt;
+      tb.mtm = ++i;
+      bins[nb.bk].fw = nb.fw;
+      bins[nb.fw].bk = nb.bk;
+      nb.mtm = bincountMinusOne;
+    }
+    let palette = [];
+    var k = 0;
+    for (i = 0; ; ++k) {
+      let r = clamp(Math.round(bins[i].rc), 0, 255);
+      let g = clamp(Math.round(bins[i].gc), 0, 255);
+      let b = clamp(Math.round(bins[i].bc), 0, 255);
+      let a = 255;
+      if (hasAlpha) {
+        a = clamp(Math.round(bins[i].ac), 0, 255);
+        if (oneBitAlpha) {
+          const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+          a = a <= threshold ? 0 : 255;
+        }
+        if (clearAlpha && a <= clearAlphaThreshold) {
+          r = g = b = clearAlphaColor;
+          a = 0;
+        }
+      }
+      const color = hasAlpha ? [r, g, b, a] : [r, g, b];
+      const exists = existsInPalette(palette, color);
+      if (!exists)
+        palette.push(color);
+      if ((i = bins[i].fw) == 0)
+        break;
+    }
+    return palette;
+  }
+  function existsInPalette(palette, color) {
+    for (let i = 0; i < palette.length; i++) {
+      const p = palette[i];
+      let matchesRGB = p[0] === color[0] && p[1] === color[1] && p[2] === color[2];
+      let matchesAlpha = p.length >= 4 && color.length >= 4 ? p[3] === color[3] : true;
+      if (matchesRGB && matchesAlpha)
+        return true;
+    }
+    return false;
+  }
+
+  // src/color.js
+  function euclideanDistanceSquared(a, b) {
+    var sum = 0;
+    var n;
+    for (n = 0; n < a.length; n++) {
+      const dx = a[n] - b[n];
+      sum += dx * dx;
+    }
+    return sum;
+  }
+
+  // src/palettize.js
+  function roundStep(byte, step) {
+    return step > 1 ? Math.round(byte / step) * step : byte;
+  }
+  function prequantize(rgba, {roundRGB = 5, roundAlpha = 10, oneBitAlpha = null} = {}) {
+    const data = new Uint32Array(rgba.buffer);
+    for (let i = 0; i < data.length; i++) {
+      const color = data[i];
+      let a = color >> 24 & 255;
+      let b = color >> 16 & 255;
+      let g = color >> 8 & 255;
+      let r = color & 255;
+      a = roundStep(a, roundAlpha);
+      if (oneBitAlpha) {
+        const threshold = typeof oneBitAlpha === "number" ? oneBitAlpha : 127;
+        a = a <= threshold ? 0 : 255;
+      }
+      r = roundStep(r, roundRGB);
+      g = roundStep(g, roundRGB);
+      b = roundStep(b, roundRGB);
+      data[i] = a << 24 | b << 16 | g << 8 | r << 0;
+    }
+  }
+  function applyPalette(rgba, palette, format = "rgb565") {
+    if (!rgba || !rgba.buffer) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (!(rgba instanceof Uint8Array) && !(rgba instanceof Uint8ClampedArray)) {
+      throw new Error("quantize() expected RGBA Uint8Array data");
+    }
+    if (palette.length > 256) {
+      throw new Error("applyPalette() only works with 256 colors or less");
+    }
+    const data = new Uint32Array(rgba.buffer);
+    const length = data.length;
+    const bincount = format === "rgb444" ? 4096 : 65536;
+    const index = new Uint8Array(length);
+    const cache = new Array(bincount);
+    const hasAlpha = format === "rgba4444";
+    if (format === "rgba4444") {
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const a = color >> 24 & 255;
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const key = rgba8888_to_rgba4444(r, g, b, a);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGBA(r, g, b, a, palette);
+        index[i] = idx;
+      }
+    } else {
+      const rgb888_to_key = format === "rgb444" ? rgb888_to_rgb444 : rgb888_to_rgb565;
+      for (let i = 0; i < length; i++) {
+        const color = data[i];
+        const b = color >> 16 & 255;
+        const g = color >> 8 & 255;
+        const r = color & 255;
+        const key = rgb888_to_key(r, g, b);
+        const idx = key in cache ? cache[key] : cache[key] = nearestColorIndexRGB(r, g, b, palette);
+        index[i] = idx;
+      }
+    }
+    return index;
+  }
+  function nearestColorIndexRGBA(r, g, b, a, palette) {
+    let k = 0;
+    let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i];
+      const a2 = px2[3];
+      let curdist = sqr2(a2 - a);
+      if (curdist > mindist)
+        continue;
+      const r2 = px2[0];
+      curdist += sqr2(r2 - r);
+      if (curdist > mindist)
+        continue;
+      const g2 = px2[1];
+      curdist += sqr2(g2 - g);
+      if (curdist > mindist)
+        continue;
+      const b2 = px2[2];
+      curdist += sqr2(b2 - b);
+      if (curdist > mindist)
+        continue;
+      mindist = curdist;
+      k = i;
+    }
+    return k;
+  }
+  function nearestColorIndexRGB(r, g, b, palette) {
+    let k = 0;
+    let mindist = 1e100;
+    for (let i = 0; i < palette.length; i++) {
+      const px2 = palette[i];
+      const r2 = px2[0];
+      let curdist = sqr2(r2 - r);
+      if (curdist > mindist)
+        continue;
+      const g2 = px2[1];
+      curdist += sqr2(g2 - g);
+      if (curdist > mindist)
+        continue;
+      const b2 = px2[2];
+      curdist += sqr2(b2 - b);
+      if (curdist > mindist)
+        continue;
+      mindist = curdist;
+      k = i;
+    }
+    return k;
+  }
+  function snapColorsToPalette(palette, knownColors, threshold = 5) {
+    if (!palette.length || !knownColors.length)
+      return;
+    const paletteRGB = palette.map((p) => p.slice(0, 3));
+    const thresholdSq = threshold * threshold;
+    const dim = palette[0].length;
+    for (let i = 0; i < knownColors.length; i++) {
+      let color = knownColors[i];
+      if (color.length < dim) {
+        color = [color[0], color[1], color[2], 255];
+      } else if (color.length > dim) {
+        color = color.slice(0, 3);
+      } else {
+        color = color.slice();
+      }
+      const r = nearestColorIndexWithDistance(paletteRGB, color.slice(0, 3), euclideanDistanceSquared);
+      const idx = r[0];
+      const distanceSq = r[1];
+      if (distanceSq > 0 && distanceSq <= thresholdSq) {
+        palette[idx] = color;
+      }
+    }
+  }
+  function sqr2(a) {
+    return a * a;
+  }
+  function nearestColorIndex(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity;
+    let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j];
+      const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) {
+        minDist = dist;
+        minDistIndex = j;
+      }
+    }
+    return minDistIndex;
+  }
+  function nearestColorIndexWithDistance(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    let minDist = Infinity;
+    let minDistIndex = -1;
+    for (let j = 0; j < colors.length; j++) {
+      const paletteColor = colors[j];
+      const dist = distanceFn(pixel, paletteColor);
+      if (dist < minDist) {
+        minDist = dist;
+        minDistIndex = j;
+      }
+    }
+    return [minDistIndex, minDist];
+  }
+  function nearestColor(colors, pixel, distanceFn = euclideanDistanceSquared) {
+    return colors[nearestColorIndex(colors, pixel, distanceFn)];
+  }
+
+  // src/index.js
+  function GIFEncoder(opt = {}) {
+    const {initialCapacity = 4096, auto = true} = opt;
+    const stream = createStream(initialCapacity);
+    const HSIZE = 5003;
+    const accum = new Uint8Array(256);
+    const htab = new Int32Array(HSIZE);
+    const codetab = new Int32Array(HSIZE);
+    let hasInit = false;
+    return {
+      reset() {
+        stream.reset();
+        hasInit = false;
+      },
+      finish() {
+        stream.writeByte(constants_default.trailer);
+      },
+      bytes() {
+        return stream.bytes();
+      },
+      bytesView() {
+        return stream.bytesView();
+      },
+      get buffer() {
+        return stream.buffer;
+      },
+      get stream() {
+        return stream;
+      },
+      writeHeader,
+      writeFrame(index, width, height, opts = {}) {
+        const {
+          transparent = false,
+          transparentIndex = 0,
+          delay = 0,
+          palette = null,
+          repeat = 0,
+          colorDepth = 8,
+          dispose = -1
+        } = opts;
+        let first = false;
+        if (auto) {
+          if (!hasInit) {
+            first = true;
+            writeHeader();
+            hasInit = true;
+          }
+        } else {
+          first = Boolean(opts.first);
+        }
+        width = Math.max(0, Math.floor(width));
+        height = Math.max(0, Math.floor(height));
+        if (first) {
+          if (!palette) {
+            throw new Error("First frame must include a { palette } option");
+          }
+          encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth);
+          encodeColorTable(stream, palette);
+          if (repeat >= 0) {
+            encodeNetscapeExt(stream, repeat);
+          }
+        }
+        const delayTime = Math.round(delay / 10);
+        encodeGraphicControlExt(stream, dispose, delayTime, transparent, transparentIndex);
+        const useLocalColorTable = Boolean(palette) && !first;
+        encodeImageDescriptor(stream, width, height, useLocalColorTable ? palette : null);
+        if (useLocalColorTable)
+          encodeColorTable(stream, palette);
+        encodePixels(stream, index, width, height, colorDepth, accum, htab, codetab);
+      }
+    };
+    function writeHeader() {
+      writeUTFBytes(stream, "GIF89a");
+    }
+  }
+  function encodeGraphicControlExt(stream, dispose, delay, transparent, transparentIndex) {
+    stream.writeByte(33);
+    stream.writeByte(249);
+    stream.writeByte(4);
+    if (transparentIndex < 0) {
+      transparentIndex = 0;
+      transparent = false;
+    }
+    var transp, disp;
+    if (!transparent) {
+      transp = 0;
+      disp = 0;
+    } else {
+      transp = 1;
+      disp = 2;
+    }
+    if (dispose >= 0) {
+      disp = dispose & 7;
+    }
+    disp <<= 2;
+    const userInput = 0;
+    stream.writeByte(0 | disp | userInput | transp);
+    writeUInt16(stream, delay);
+    stream.writeByte(transparentIndex || 0);
+    stream.writeByte(0);
+  }
+  function encodeLogicalScreenDescriptor(stream, width, height, palette, colorDepth = 8) {
+    const globalColorTableFlag = 1;
+    const sortFlag = 0;
+    const globalColorTableSize = colorTableSize(palette.length) - 1;
+    const fields = globalColorTableFlag << 7 | colorDepth - 1 << 4 | sortFlag << 3 | globalColorTableSize;
+    const backgroundColorIndex = 0;
+    const pixelAspectRatio = 0;
+    writeUInt16(stream, width);
+    writeUInt16(stream, height);
+    stream.writeBytes([fields, backgroundColorIndex, pixelAspectRatio]);
+  }
+  function encodeNetscapeExt(stream, repeat) {
+    stream.writeByte(33);
+    stream.writeByte(255);
+    stream.writeByte(11);
+    writeUTFBytes(stream, "NETSCAPE2.0");
+    stream.writeByte(3);
+    stream.writeByte(1);
+    writeUInt16(stream, repeat);
+    stream.writeByte(0);
+  }
+  function encodeColorTable(stream, palette) {
+    const colorTableLength = 1 << colorTableSize(palette.length);
+    for (let i = 0; i < colorTableLength; i++) {
+      let color = [0, 0, 0];
+      if (i < palette.length) {
+        color = palette[i];
+      }
+      stream.writeByte(color[0]);
+      stream.writeByte(color[1]);
+      stream.writeByte(color[2]);
+    }
+  }
+  function encodeImageDescriptor(stream, width, height, localPalette) {
+    stream.writeByte(44);
+    writeUInt16(stream, 0);
+    writeUInt16(stream, 0);
+    writeUInt16(stream, width);
+    writeUInt16(stream, height);
+    if (localPalette) {
+      const interlace = 0;
+      const sorted = 0;
+      const palSize = colorTableSize(localPalette.length) - 1;
+      stream.writeByte(128 | interlace | sorted | 0 | palSize);
+    } else {
+      stream.writeByte(0);
+    }
+  }
+  function encodePixels(stream, index, width, height, colorDepth = 8, accum, htab, codetab) {
+    lzwEncode_default(width, height, index, colorDepth, stream, accum, htab, codetab);
+  }
+  function writeUInt16(stream, short) {
+    stream.writeByte(short & 255);
+    stream.writeByte(short >> 8 & 255);
+  }
+  function writeUTFBytes(stream, text) {
+    for (var i = 0; i < text.length; i++) {
+      stream.writeByte(text.charCodeAt(i));
+    }
+  }
+  function colorTableSize(length) {
+    return Math.max(Math.ceil(Math.log2(length)), 1);
+  }
+  var src_default = GIFEncoder;
+
+  return exports;
+})();
+/* ===== end of gifenc ===== */
+</script>
+<script>
+const $=id=>document.getElementById(id);
+const dark=matchMedia('(prefers-color-scheme: dark)').matches;
+// field-of-view interior is dark (like an MR image) in both themes so the white 'now' slices stand out
+const LIGHT={bg:'#ffffff',fov:'#111111',box:'#444441',line:'#262626',act:'#ffffff',ink:'#555555',sep:'#8a8a8a',txt:'#1a1a1a'};
+const DARK={bg:null,fov:'#0a0a0a',box:'#9c9c9c',line:'#262626',act:'#ffffff',ink:'#b4b4b4',sep:'#8a8a8a',txt:'#efefef'};
+// 'classic' view (checkbox off): open box, orange = now, blue = already acquired this TR
+const CLASSIC_LIGHT={bg:'#ffffff',fov:null,box:'#444441',line:'#e2e2e2',act:'#f47230',done:'#85B7EB',ink:'#555555',sep:'#c2c2c2',txt:'#1a1a1a'};
+const CLASSIC_DARK={bg:null,fov:null,box:'#9c9c9c',line:'#303030',act:'#f47230',done:'#185FA5',ink:'#b4b4b4',sep:'#474747',txt:'#efefef'};
+function theme(recency,isDark){return recency?(isDark?DARK:LIGHT):(isDark?CLASSIC_DARK:CLASSIC_LIGHT);}
+const TH=dark?DARK:LIGHT;
+// Recency colormap (viridis): 0 = just acquired (yellow) ... 1 = a full TR ago (dark purple)
+const CMAP=[[0.00,[253,231,37]],[0.25,[94,201,98]],[0.50,[33,145,140]],[0.75,[59,82,139]],[1.00,[68,1,84]]];
+function recencyColor(f){
+  f=Math.min(1,Math.max(0,f));
+  for(let i=1;i<CMAP.length;i++){
+    const [f1,c1]=CMAP[i];
+    if(f<=f1){const [f0,c0]=CMAP[i-1],u=(f-f0)/(f1-f0);
+      return 'rgb('+c0.map((v,j)=>Math.round(v+(c1[j]-v)*u)).join(',')+')';}
+  }
+  return 'rgb('+CMAP[CMAP.length-1][1].join(',')+')';
+}
+$('gradBar').style.background='linear-gradient(to right,'+CMAP.map(([f,c])=>'rgb('+c.join(',')+') '+(f*100)+'%').join(',')+')';
+
+let T=[],TR=2,NS=0,uniq=[],sliceSlot=[],MB=1,NG=1,sim=0,playing=true,last=null;
+const SLOT_TOL=0.001;   // slice times within 1 ms of each other count as the same time slot (absorbs rounding in DICOM/JSON times)
+
+function setMsg(t,err){$('msg').textContent=t;$('msg').style.color=err?'var(--text-danger)':'var(--text-secondary)';}
+
+// Parse and validate the pasted slice times
+function load(){
+  const toks=$('times').value.replace(/[\[\]\(\),;]/g,' ').trim().split(/\s+/).filter(Boolean);
+  const tr=parseFloat($('tr').value);
+  if(!(tr>0)){setMsg('Enter a TR greater than 0.',true);return false;}
+  if(!toks.length){setMsg('Paste at least one slice time.',true);return false;}
+  const v=toks.map(Number);
+  const bad=toks.find((s,i)=>!isFinite(v[i]));
+  if(bad!==undefined){setMsg('Not a number: "'+bad.slice(0,20)+'"',true);return false;}
+  const out=v.findIndex(x=>x<0||x>=tr);
+  if(out>=0){setMsg('Slice '+out+' time '+v[out]+' s is outside 0 to TR.',true);return false;}
+  T=v;TR=tr;NS=T.length;
+  // group times into time slots (distinct acquisition times, with a small tolerance)
+  const sorted=[...T].sort((a,b)=>a-b);uniq=[];
+  sorted.forEach(t=>{if(!uniq.length||t-uniq[uniq.length-1]>SLOT_TOL)uniq.push(t);});
+  sliceSlot=T.map(t=>{let k=0;for(let j=0;j<uniq.length;j++)if(uniq[j]<=t+SLOT_TOL)k=j;return k;});
+  // infer multiband factor: every slot must hold the same number of slices
+  const counts=new Array(uniq.length).fill(0);sliceSlot.forEach(s=>counts[s]++);
+  MB=counts.every(n=>n===counts[0])?counts[0]:1;
+  // color/shape groups: contiguous blocks of NS/MB slices, used only when each slot takes
+  // exactly one slice from each block (the usual SMS layout); otherwise all one group
+  NG=1;
+  if(MB>1&&NS%MB===0){const per=NS/MB;
+    const ok=counts.every((_,s)=>{const blocks=new Set();sliceSlot.forEach((ss,i)=>{if(ss===s)blocks.add(Math.floor(i/per));});return blocks.size===MB;});
+    if(ok)NG=MB;}
+  sim=0;
+  const uneven=!counts.every(n=>n===counts[0]);
+  setMsg(NS+' slices, '+uniq.length+' time slots'+(MB>1?', multiband '+MB:'')+(uneven?' (slots hold different numbers of slices)':'')+(MB>1&&NG===1?' (simultaneous slices are not evenly spaced, so groups are not colored separately)':'')+'.',false);
+  return true;
+}
+
+// Speed slider: logarithmic, 0.01x to 1x real time
+const speed=()=>Math.pow(10,-2+2*$('spd').value/100);
+function fmtSpeed(){const s=speed();$('spdOut').textContent=(s>=0.1?s.toFixed(2):s.toFixed(3))+'× · '+(TR/s).toFixed(1)+' s per TR';}
+
+function curSlot(tin){let k=0;for(let i=0;i<uniq.length;i++)if(uniq[i]<=tin+1e-9)k=i;return k;}
+
+// Draw the FOV box with slices; used for both screen and GIF frames
+// recency = true: color every slice by time since last acquired (tnow = time within TR;
+//   firstVol = true while no slice has been acquired before this TR)
+// recency = false: classic view, filling in the slices acquired so far this TR
+function drawScene(c,W,H,cur,recency,th,tnow,firstVol){
+  const side=Math.min(W-70,H-24),x0=62,y0=(H-side)/2,h=side/NS;
+  if(th.fov){c.fillStyle=th.fov;c.fillRect(x0,y0,side,side);}
+  for(let i=0;i<NS;i++){
+    const y=y0+side-(i+1)*h,s=sliceSlot[i];
+    if(s===cur){c.fillStyle=th.act;c.fillRect(x0,y,side,h);continue;}
+    if(!recency){if(s<cur){c.fillStyle=th.done;c.fillRect(x0,y,side,h);}continue;}
+    let age=tnow-T[i];                 // time since this slice was last acquired
+    if(age<0){if(firstVol)continue;age+=TR;}   // acquired in the previous TR (none yet during volume 1)
+    c.fillStyle=recencyColor(age/TR);c.fillRect(x0,y,side,h);
+  }
+  c.strokeStyle=th.line;c.lineWidth=0.5;c.beginPath();
+  for(let i=1;i<NS;i++){const y=Math.round(y0+i*h)+0.25;c.moveTo(x0,y);c.lineTo(x0+side,y);}
+  c.stroke();
+  if(NG>1){
+    c.strokeStyle=th.sep;c.lineWidth=1;c.setLineDash([3,3]);
+    for(let g=1;g<NG;g++){const y=y0+side-g*(NS/NG)*h;c.beginPath();c.moveTo(x0-4,y);c.lineTo(x0+side+4,y);c.stroke();}
+    c.setLineDash([]);
+  }
+  c.strokeStyle=th.box;c.lineWidth=1.5;c.strokeRect(x0,y0,side,side);
+  c.fillStyle=th.ink;c.font='14px sans-serif';c.textAlign='right';c.textBaseline='middle';
+  const ticks=[];for(let i=0;i<NS;i+=10)ticks.push(i);
+  if(NS-1-ticks[ticks.length-1]>=4)ticks.push(NS-1);
+  ticks.forEach(i=>c.fillText(i,x0-7,y0+side-(i+0.5)*h));
+  c.save();c.translate(16,y0+side/2);c.rotate(-Math.PI/2);c.textAlign='center';c.font='15px sans-serif';
+  c.fillText('Slice index (inferior → superior)',0,0);c.restore();
+  return x0+side;
+}
+
+const cv=$('cv'),ctx=cv.getContext('2d');
+function size(){const r=cv.getBoundingClientRect(),d=devicePixelRatio||1;cv.width=r.width*d;cv.height=r.height*d;ctx.setTransform(d,0,0,d,0,0);}
+function activeList(cur){return T.map((t,i)=>sliceSlot[i]===cur?i:null).filter(v=>v!==null).join(', ');}
+
+function draw(){
+  if(!NS)return;
+  const r=cv.getBoundingClientRect();ctx.clearRect(0,0,r.width,r.height);
+  const tin=sim%TR,cur=curSlot(tin);
+  drawScene(ctx,r.width,r.height,cur,$('trail').checked,theme($('trail').checked,dark),tin,sim<TR-1e-9);
+  $('clk').textContent=tin.toFixed(3)+' s';
+  $('slot').textContent=(cur+1)+' of '+uniq.length;
+  $('act').textContent=activeList(cur);
+  $('vol').textContent=Math.floor(sim/TR+1e-9)+1;
+}
+function loop(ts){if(last!==null&&playing)sim+=(ts-last)/1000*speed();last=ts;draw();requestAnimationFrame(loop);}
+
+const pb=$('play');
+function setPlay(p){playing=p;pb.innerHTML=p?'❚❚ Pause':'▶ Play';}
+pb.addEventListener('click',()=>setPlay(!playing));
+$('step').addEventListener('click',()=>{
+  setPlay(false);
+  const base=Math.floor(sim/TR+1e-9)*TR,cur=curSlot(sim-base);
+  sim=cur+1<uniq.length?base+uniq[cur+1]+1e-6:base+TR+uniq[0]+1e-6;
+});
+$('reset').addEventListener('click',()=>{sim=0;});
+function syncLegend(){const r=$('trail').checked;$('legendRecency').style.display=r?'flex':'none';$('legendClassic').style.display=r?'none':'flex';}
+$('doneSwatch').style.background=(dark?CLASSIC_DARK:CLASSIC_LIGHT).done;
+syncLegend();
+$('trail').addEventListener('change',()=>{syncLegend();draw();});
+$('spd').addEventListener('input',fmtSpeed);
+$('apply').addEventListener('click',()=>{if(load()){fmtSpeed();$('gradMax').textContent=TR+' s';draw();}});
+$('times').addEventListener('input',()=>setMsg('Press Apply list to use the edited times.',false));
+
+// GIF export (gifenc library, embedded in this file)
+async function loadGifLib(){return window.gifenc;}
+
+$('gif').addEventListener('click',async()=>{
+  const out=$('gifOut'),btn=$('gif');
+  btn.disabled=true;out.style.color='var(--text-secondary)';out.textContent='Rendering GIF…';
+  try{
+    const {GIFEncoder,quantize,applyPalette}=await loadGifLib();
+    const W=660,H=460,TOP=34,FH=H+TOP,oc=document.createElement('canvas');oc.width=W;oc.height=FH;  // H = height of the graph area; TOP = title band
+    const c=oc.getContext('2d',{willReadFrequently:true});
+    const enc=GIFEncoder(),sp=speed(),trail=$('trail').checked;
+    for(let k=0;k<uniq.length;k++){
+      c.fillStyle=LIGHT.bg;c.fillRect(0,0,W,FH);
+      // title band
+      c.textAlign='left';c.textBaseline='alphabetic';c.fillStyle=LIGHT.txt;c.font='bold 22px sans-serif';
+      c.fillText(document.querySelector('h1').textContent,16,34);
+      c.save();c.translate(0,TOP);
+      const right=drawScene(c,470,H,k,trail,theme(trail,false),uniq[k],false),ix=right+24;
+      const rows=[['Time within TR',uniq[k].toFixed(3)+' s'],['Time slot',(k+1)+' of '+uniq.length],['Slices being acquired',activeList(k)]];
+      let y=40;c.textAlign='left';c.textBaseline='alphabetic';
+      rows.forEach(([l,v])=>{
+        c.fillStyle='#666666';c.font='13px sans-serif';c.fillText(l,ix,y);
+        c.fillStyle=LIGHT.txt;c.font='bold 20px sans-serif';
+        // wrap long values (e.g. many simultaneous slices) to the width of the info column
+        const maxW=W-12-ix,parts=String(v).split(' '),lines=[];let cur='';
+        parts.forEach(w=>{const t=cur?cur+' '+w:w;if(c.measureText(t).width>maxW&&cur){lines.push(cur);cur=w;}else cur=t;});lines.push(cur);
+        lines.forEach((t,j)=>c.fillText(t,ix,y+26+j*24));
+        y+=72+(lines.length-1)*24;
+      });
+      y+=6;
+      if(trail){
+        // legend: white = being acquired now; gradient = time since last acquired
+        c.fillStyle=LIGHT.act;c.fillRect(ix,y-10,14,10);c.strokeStyle='#888888';c.lineWidth=1;c.strokeRect(ix+0.5,y-9.5,13,9);
+        c.fillStyle='#666666';c.font='13px sans-serif';c.fillText('Being acquired now',ix+20,y);y+=24;
+        c.fillText('Time since last acquired',ix,y);y+=6;
+        const gw=150,g=c.createLinearGradient(ix,0,ix+gw,0);
+        CMAP.forEach(([f,col])=>g.addColorStop(f,'rgb('+col.join(',')+')'));
+        c.fillStyle=g;c.fillRect(ix,y,gw,10);y+=24;
+        c.fillStyle='#666666';c.font='12px sans-serif';c.fillText('0 s',ix,y-2);
+        c.textAlign='right';c.fillText(TR+' s',ix+gw,y-2);c.textAlign='left';y+=20;
+      }else{
+        // legend: orange = being acquired now; blue = already acquired this TR
+        [[CLASSIC_LIGHT.act,'Being acquired now'],[CLASSIC_LIGHT.done,'Already acquired this TR']].forEach(([col,l])=>{
+          c.fillStyle=col;c.fillRect(ix,y-10,14,10);
+          c.fillStyle='#666666';c.font='13px sans-serif';c.fillText(l,ix+20,y);y+=22;
+        });
+      }
+      // TR / speed note, just below the legend
+      c.fillStyle='#888888';c.font='12px sans-serif';
+      c.fillText('TR = '+TR+' s · '+sp.toFixed(3)+'× speed',ix,y+4);
+      // credit: right-aligned, wrapped to the info column, bottom aligned with the graph's bottom edge
+      c.font='11px sans-serif';
+      const maxW=W-12-ix,words=$('credit').textContent.trim().split(/ +/),cl=[];let ln='';
+      words.forEach(w=>{const t=ln?ln+' '+w:w;if(c.measureText(t).width>maxW&&ln){cl.push(ln);ln=w;}else ln=t;});if(ln)cl.push(ln);
+      const boxBottom=(H-Math.min(470-70,H-24))/2+Math.min(470-70,H-24);
+      c.textAlign='right';
+      cl.forEach((t,i)=>c.fillText(t,W-12,boxBottom-(cl.length-1-i)*15));
+      c.textAlign='left';
+      c.restore();
+      const next=k+1<uniq.length?uniq[k+1]:TR+uniq[0];
+      const delay=Math.max(20,Math.round((next-uniq[k])/sp*1000));
+      const d=c.getImageData(0,0,W,FH).data,pal=quantize(d,256),idx=applyPalette(d,pal);
+      enc.writeFrame(idx,W,FH,{palette:pal,delay});
+    }
+    enc.finish();
+    const url=URL.createObjectURL(new Blob([enc.bytes()],{type:'image/gif'}));
+    out.innerHTML='';
+    const a=document.createElement('a');a.href=url;a.download='Slice_Timing_Visualizer.gif';a.textContent='Download Slice_Timing_Visualizer.gif';
+    const img=document.createElement('img');img.src=url;img.alt='Exported slice timing GIF';
+    img.style.cssText='max-width:100%;border:0.5px solid var(--border);border-radius:8px;margin-top:8px;display:block;';
+    out.append(a,img);
+    a.click();
+  }catch(e){
+    out.textContent='GIF export failed: '+(e&&e.message?e.message:e);out.style.color='var(--text-danger)';
+  }
+  btn.disabled=false;
+});
+
+
+// ===== Export 2D graph: slice index (x) vs acquisition time (y), one marker shape/color per multiband group =====
+const GROUP_COLORS=['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'];
+const GROUP_SHAPES=['circle','square','triangle','diamond'];
+function drawMarker(c,x,y,shape,col,r){
+  c.fillStyle=col;c.beginPath();
+  if(shape==='circle'){c.arc(x,y,r,0,2*Math.PI);}
+  else if(shape==='square'){c.rect(x-r,y-r,2*r,2*r);}
+  else if(shape==='triangle'){c.moveTo(x,y-r*1.2);c.lineTo(x+r*1.1,y+r*0.8);c.lineTo(x-r*1.1,y+r*0.8);c.closePath();}
+  else {c.moveTo(x,y-r*1.3);c.lineTo(x+r*1.1,y);c.lineTo(x,y+r*1.3);c.lineTo(x-r*1.1,y);c.closePath();}
+  c.fill();
+}
+function niceStep(range,target){
+  const raw=range/target,p=Math.pow(10,Math.floor(Math.log10(raw)));
+  for(const m of [1,2,2.5,5,10])if(m*p>=raw)return m*p;
+  return 10*p;
+}
+function render2DGraph(){
+  const W=760,H=500,S=2,oc=document.createElement('canvas');oc.width=W*S;oc.height=H*S;
+  const c=oc.getContext('2d');c.scale(S,S);
+  c.fillStyle='#ffffff';c.fillRect(0,0,W,H);
+  // title
+  c.textBaseline='alphabetic';c.textAlign='left';c.fillStyle='#1a1a1a';c.font='bold 22px sans-serif';
+  c.fillText(document.querySelector('h1').textContent,16,34);
+  // legend: one entry per multiband group
+  const per=NS/NG,groups=[];
+  for(let g=0;g<NG;g++)groups.push({name:'Slices '+(g*per)+'–'+((g+1)*per-1),
+    col:GROUP_COLORS[g%GROUP_COLORS.length],shape:GROUP_SHAPES[g%GROUP_SHAPES.length]});
+  let lx=70,ly=60;c.font='13px sans-serif';
+  groups.forEach(g=>{const w=c.measureText(g.name).width+16;
+    if(lx+w>W-20){lx=70;ly+=22;}               // wrap legend onto another row
+    drawMarker(c,lx+5,ly,g.shape,g.col,5);c.fillStyle='#555555';c.fillText(g.name,lx+16,ly+5);lx+=w+24;});
+  // plot area
+  const L=70,R=W-20,PT=ly+24,PB=H-84,pw=R-L,ph=PB-PT;   // plot box edges
+  const xmin=-1,xmax=NS,ymin=0,ymax=TR;
+  const X=v=>L+(v-xmin)/(xmax-xmin)*pw, Y=v=>PB-(v-ymin)/(ymax-ymin)*ph;
+  c.lineWidth=1;c.strokeStyle='#e7e7e7';c.fillStyle='#666666';c.font='13px sans-serif';
+  // y grid + ticks
+  const ys=niceStep(TR,8);c.textAlign='right';c.textBaseline='middle';
+  for(let v=0;v<=TR+1e-9;v+=ys){const y=Math.round(Y(v))+0.5;c.beginPath();c.moveTo(L,y);c.lineTo(R,y);c.stroke();
+    c.fillText((+v.toFixed(3)).toString(),L-8,y);}
+  // x ticks
+  const xs=niceStep(NS,9);c.textAlign='center';c.textBaseline='top';
+  for(let v=0;v<NS;v+=xs){const x=X(v);c.fillText(String(Math.round(v)),x,PB+8);}
+  // axes
+  c.strokeStyle='#c2c2c2';c.beginPath();c.moveTo(L,PT);c.lineTo(L,PB);c.lineTo(R,PB);c.stroke();
+  // axis titles
+  c.fillStyle='#555555';c.font='14px sans-serif';c.textBaseline='alphabetic';
+  c.textAlign='center';c.fillText('Slice index (bottom to top)',L+pw/2,PB+46);
+  c.save();c.translate(22,PT+ph/2);c.rotate(-Math.PI/2);c.textAlign='center';c.fillText('Acquisition time (s)',0,0);c.restore();
+  // points
+  for(let i=0;i<NS;i++){const g=groups[Math.min(NG-1,Math.floor(i/per))];drawMarker(c,X(i),Y(T[i]),g.shape,g.col,4);}
+  // footer: TR note (left) and credit (right)
+  c.font='12px sans-serif';c.fillStyle='#888888';c.textAlign='left';
+  c.fillText('TR = '+TR+' s · '+NS+' slices · '+uniq.length+' time slots'+(MB>1?' · multiband '+MB:''),L,H-10);
+  c.textAlign='right';c.fillText($('credit').textContent.replace(/ /g,' '),R,H-10);
+  return oc;
+}
+$('graph2d').addEventListener('click',()=>{
+  const out=$('gifOut');out.style.color='var(--text-secondary)';
+  try{
+    const oc=render2DGraph();
+    oc.toBlob(blob=>{
+      const url=URL.createObjectURL(blob);
+      out.innerHTML='';
+      const a=document.createElement('a');a.href=url;a.download='Slice_Timing_2D_graph.png';a.textContent='Download Slice_Timing_2D_graph.png';
+      const img=document.createElement('img');img.src=url;img.alt='Exported 2D slice timing graph';
+      img.style.cssText='max-width:100%;border:0.5px solid var(--border);border-radius:8px;margin-top:8px;display:block;';
+      out.append(a,img);a.click();
+    },'image/png');
+  }catch(e){out.textContent='2D graph export failed: '+(e&&e.message?e.message:e);out.style.color='var(--text-danger)';}
+});
+
+size();addEventListener('resize',()=>{size();draw();});
+load();fmtSpeed();requestAnimationFrame(loop);
+</script>
+</body>
+</html>
